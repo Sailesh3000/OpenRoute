@@ -525,7 +525,26 @@ async function main() {
     const fallback = getFallbackRoute();
     checkEqual(fallback.model, "opencode/big-pickle", "fallback model from config");
     checkEqual(fallback.agent, "build", "fallback agent from config");
-    check(getConfidenceThreshold() === 0.6, "confidence threshold from config");
+    check(getConfidenceThreshold() === 0.3, "confidence threshold from config");
+
+    const planningFallback = getFallbackRoute("planning");
+    checkEqual(
+      planningFallback.agent,
+      "plan",
+      "fallback keeps the classified type's agent"
+    );
+    checkEqual(
+      planningFallback.model,
+      "opencode/big-pickle",
+      "fallback swaps in the fallback model"
+    );
+
+    const missingType = getFallbackRoute("review");
+    checkEqual(
+      missingType.agent,
+      "plan",
+      "fallback resolves agent for review type"
+    );
   }
 
   console.log("\n13. classifier demo (exact prompts)");

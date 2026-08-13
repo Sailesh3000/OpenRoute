@@ -109,11 +109,11 @@ export const OpenCodeRouter: Plugin = async ({ client, directory }) => {
             `LOW CONFIDENCE (${classification.confidence}) → FALLBACK`
           );
 
-          route = getFallbackRoute();
+          route = getFallbackRoute(taskType);
         }
       } catch (error) {
         log(`ROUTE ERROR for ${taskType}: ${String(error)} → FALLBACK`);
-        route = getFallbackRoute();
+        route = getFallbackRoute(taskType);
       }
 
       const [providerID, ...modelParts] = route.model.split("/");

@@ -22,8 +22,10 @@ using the [Strands Agents SDK](https://strands.dev).
   [How classification works](#how-classification-works).
 - **Model + agent routing** — every task type maps to a `provider/model` and
   an OpenCode agent (`build` / `plan`), configured in `config.yaml`.
-- **Confidence fallback** — low-confidence classifications drop to a single
-  fallback model instead of the best-match route.
+- **Confidence fallback** — low-confidence classifications (below
+  `confidence.threshold`) swap in the fallback model while **keeping the
+  classified task type's agent**, so a low-confidence `planning` request still
+  runs on the `plan` agent instead of blindly dropping to `build`.
 - **Multi-agent orchestration** for hard tasks (configurable):
   1. **Explorer** gathers repository findings.
   2. **Planner** produces an implementation plan.
@@ -134,7 +136,7 @@ match the providers/models available in your OpenCode installation.
 
 ```yaml
 confidence:
-  threshold: 0.6          # below this, use the fallback route
+  threshold: 0.3          # below this, swap in the fallback model (agent stays type-aware)
 
 routes:                    # per task-type model/agent mapping
   planning:
@@ -155,7 +157,8 @@ routes:                    # per task-type model/agent mapping
 
 fallback:                  # used for low-confidence / unrouteable messages
   model: opencode/big-pickle
-  agent: build
+  agent: build              # only used when the classified type has no route;
+                            # otherwise the type's agent is preserved
 
 orchestration:             # multi-agent planning & verification pipeline
   enabled: true
@@ -211,6 +214,12 @@ Examples:
   → classified as `hard` + `implementation`, so the Explorer/Planner/Reviewer
   pipeline runs first; the resulting plan is injected and the `build` agent
   implements it.
+- **Low-confidence planning:** "Design a multi-agent system where a planner
+  creates an implementation plan, a coder implements it, and a validator
+  checks the result."
+  → classified `planning` (confidence 0.2 < 0.3). Routing keeps the `plan`
+  agent but swaps in the fallback model, so it is still treated as a planning
+  task rather than dropping to the generic `build` agent.
 
 Run output is logged to `<workspace>/.opencode/router-debug.log` and the
 orchestration pipeline to `<project>/.opencode-orch/orchestration-debug.log`.

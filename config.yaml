@@ -1,5 +1,7 @@
 confidence:
-  threshold: 0.6
+  # Below this, routing swaps in the fallback model (keeping the classified
+  # task type's agent). Only truly ambiguous classifications fall back.
+  threshold: 0.3
 
 routes:
   planning:

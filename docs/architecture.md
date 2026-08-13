@@ -113,8 +113,10 @@ tool/action state — it produces and verifies a plan; OpenCode executes it.
    (findings + plan + review verdict + revision count) pushed into
    `output.parts` as a `synthetic: true` text part.
 6. The existing router still selects the delivery route
-   (`getRoute(type)`, or `getFallbackRoute()` when confidence < 0.6). For an
-   orchestrated implementation task that is `opencode/big-pickle` +
+   (`getRoute(type)`, or `getFallbackRoute(type)` when confidence < 0.3). The
+   fallback keeps the classified type's agent while swapping in the fallback
+   model, so a low-confidence `planning` task still runs on the `plan` agent.
+   For an orchestrated implementation task that is `opencode/big-pickle` +
    `build`, so OpenCode implements the plan in the user's session with full
    transparency (tools, permission prompts, diffs).
 7. Any orchestration failure is caught, logged, and falls back to the
@@ -183,6 +185,12 @@ margin-based confidence gated by an evidence floor.
 Loads the `routes:` / `fallback:` sections of `config.yaml`; picks the
 delivery model/agent per task type and the fallback route for
 low-confidence / unrouteable messages.
+
+The fallback is **type-aware**: `getFallbackRoute(type)` returns the
+configured fallback model but keeps the classified task type's agent (e.g. a
+low-confidence `planning` classification still runs on the `plan` agent). Only
+types with no explicit route fall back to the fallback's own agent. `getRoute`
+never throws — a missing route degrades to `getFallbackRoute(type)`.
 
 ### `src/orchestration/types.ts`
 Structural types, including `OpencodeClient`
@@ -304,7 +312,7 @@ true multi-agent coding.
 
 ```yaml
 confidence:
-  threshold: 0.6
+  threshold: 0.3
 
 routes:
   planning:       { model: opencode-go/minimax-m2.7,          agent: plan }
@@ -332,6 +340,12 @@ orchestration:
 ```
 
 Notes
+- `confidence.threshold` only affects *routing*: below it, the fallback model
+  is used but the classified type's agent is preserved
+  (`getFallbackRoute(type)`). Orchestration has its own, independent gate
+  (`minConfidence`).
+- The fallback's `agent` is used only when the classified task type has no
+  explicit route.
 - Orchestration reuses the model routing convention (`provider/model`) but is
   independent of the delivery routes, so agent models can be tuned per role.
 - `maxIterations` bounds the Reviewer→Fixer loop (cost control).
