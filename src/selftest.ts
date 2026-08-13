@@ -500,7 +500,7 @@ async function main() {
     check(gibberish.complexity === "medium", "unknown input defaults to medium");
   }
 
-  console.log("\n11. routing (V1)");
+  console.log("\n11. routing");
   {
     const impl = getRoute("implementation");
     checkEqual(impl.model, "opencode/big-pickle", "implementation route model from config");
@@ -520,10 +520,10 @@ async function main() {
     check(explanation !== undefined, "explanation route exists");
   }
 
-  console.log("\n12. fallback + threshold (V1)");
+  console.log("\n12. fallback + threshold");
   {
     const fallback = getFallbackRoute();
-    checkEqual(fallback.model, "opencode-go/deepseek-v4-flash", "fallback model from config");
+    checkEqual(fallback.model, "opencode/big-pickle", "fallback model from config");
     checkEqual(fallback.agent, "build", "fallback agent from config");
     check(getConfidenceThreshold() === 0.6, "confidence threshold from config");
   }

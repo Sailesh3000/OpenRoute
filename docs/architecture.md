@@ -174,8 +174,15 @@ Wires `loadOrchestrationConfig`, `shouldOrchestrate`, `OrchestrationManager`,
 `renderOrchestrationContext` into the `chat.message` hook. Existing
 classification + routing logic is preserved as the delivery/fallback path.
 
-### `src/classifier.ts` (unchanged) — `classifyTask`, `TaskType`, `Complexity`
-### `src/router.ts` (unchanged) — `getRoute`, `getFallbackRoute`
+### `src/classifier.ts` — `classifyTask`, `TaskType`, `Complexity`
+Heuristic intent classifier (see section 8.5). Returns
+`{ type, complexity, confidence }` from word-boundary signal matching with
+per-signal dedupe, specificity weights, a primary-intent boost, and
+margin-based confidence gated by an evidence floor.
+### `src/router.ts` — `getRoute`, `getFallbackRoute`
+Loads the `routes:` / `fallback:` sections of `config.yaml`; picks the
+delivery model/agent per task type and the fallback route for
+low-confidence / unrouteable messages.
 
 ### `src/orchestration/types.ts`
 Structural types, including `OpencodeClient`
@@ -303,7 +310,12 @@ routes:
   planning:       { model: opencode-go/minimax-m2.7,          agent: plan }
   implementation: { model: opencode/big-pickle,               agent: build }
   debugging:      { model: opencode-go/deepseek-v4-flash,     agent: build }
-  review:         { model: opencode-go/deepseek-v4-flash,     agent: plan }
+  review:         { model: opencode-go/deepseek-v4-pro,       agent: plan }
+  explanation:    { model: opencode/big-pickle,               agent: build }
+
+fallback:
+  model: opencode/big-pickle
+  agent: build
 
 orchestration:
   enabled: true
@@ -328,6 +340,57 @@ Notes
 
 ---
 
+## 8.5 The Heuristic Classifier
+
+`classifyTask()` in `src/classifier.ts` scores every message against a static
+table of intent signals and picks the top category. It is a deliberate
+trade-off: transparent, offline, zero-cost, and deterministic — at the price
+of fixed keyword coverage (no free-form understanding of novel phrasings).
+
+**Signals.** Each signal belongs to one task type and carries a weight and
+whole-word forms and/or phrases. Matching is word-boundary aware
+(`\bword\b`), and each signal contributes its weight **at most once** per
+message. Consequences:
+
+- Stem variants of the same word (`implement`, `implements`, `implementation`)
+  count as one signal, not three.
+- Partial words do not phantom-match (`plane` ⊅ `plan`, `recode` ⊅ `code`).
+- Each signal is deduplicated regardless of how many of its forms appear.
+
+**Weights encode specificity.** Rare, intent-defining words weigh more than
+generic artifact words that show up across many intents:
+
+| Weight | Role | Examples |
+| --- | --- | --- |
+| 3 | Strong intent | `design`, `architecture`, `plan`, `debug`, `error`, `crash`, `fix`, `review` |
+| 2 | Action verbs / question intents | `implement`, `build`, `create`, `explain`, `why`, `issue`, `slow` |
+| 1 | Generic artifacts | `code`, `function`, `add`, `feature`, `system`, `performance` |
+
+**Primary-intent boost.** The *first* `primary` signal in the message — the
+leading action or imperative — is multiplied by `1.5` before scoring. This is
+what keeps mixed requests classified by their main verb:
+
+> *"Design a system that implements authentication and explain how it works"*
+> → `design` (primary, boosted) → **planning** wins over the subordinate
+> `implements` and `explain` signals.
+
+**Confidence.** Two factors combine:
+
+- *Margin:* `(best − second) / best` — 1.0 when a single category scores,
+  0.0 on a perfect tie.
+- *Evidence floor:* `min(1, totalWeight / 6)` — thin evidence (a lone generic
+  word) cannot claim certainty just because no other category competed.
+
+`confidence = margin × evidence`, rounded to two decimals.
+
+**Ties** resolve deterministically by the stable scores-object insertion
+order: `planning → implementation → debugging → review → explanation`.
+
+**Complexity** (`simple` / `medium` / `hard`) is a separate keyword pass in
+`detectComplexity()` and does not depend on the intent scoring above.
+
+---
+
 ## 9. Build, Typecheck, Self-Test
 
 ```
@@ -339,14 +402,16 @@ npm run selftest     # node dist/selftest.js
 The self-test injects a mock `OpencodeClient` (canned JSON replies keyed off
 the prompt text) so the **entire** pipeline runs without a live OpenCode
 server — including the Strands agent loop, the Reviewer→Fixer loop,
-max-iteration termination, and failure fallback. It covers:
+max-iteration termination, failure fallback, classification, and routing. It
+covers 13 sections:
 
-1. Config loading   4. Message serialization (no CoT)
-2. Decision logic   5. `OpenCodeModel` stream events
-3. JSON parsing     6. Full pipeline (Explorer→Planner→Reviewer→Fixer→Reviewer)
-7. Rendered context 8. Max-iteration termination  9. Fallback on agent failure
+1. Config loading        6. Full pipeline (Explorer→Planner→Reviewer→Fixer→Reviewer)   11. Routing
+2. Decision logic        7. Rendered context                                          12. Fallback + threshold
+3. JSON parsing          8. Max-iteration termination                                 13. Classifier demo (exact prompts)
+4. Message serialization 9. Fallback on agent failure
+5. `OpenCodeModel` stream events   10. Classifier (clear, mixed, conversational, ambiguous)
 
-Result: `33 passed, 0 failed`.
+Result: `73 passed, 0 failed`.
 
 ---
 
@@ -354,7 +419,7 @@ Result: `33 passed, 0 failed`.
 
 | Constraint | Where satisfied |
 | --- | --- |
-| Reuse classifier + router | `classifyTask` / `getRoute` untouched; router also picks the delivery route |
+| Reuse classifier + router | `classifyTask` / `getRoute` untouched by orchestration; router also picks the delivery route |
 | Low cost | Fresh scratch session per agent call, bounded `turns: 2`, `maxIterations` loop cap |
 | MiniMax M2.7 plans, Big Pickle implements, DeepSeek Flash reviews | `config.yaml: orchestration.agents.*` |
 | No redundant routing | Orchestrator adds context only; it never re-routes delivery |

@@ -16,9 +16,10 @@ using the [Strands Agents SDK](https://strands.dev).
 
 ## Features
 
-- **Keyword-based task classification** — `planning`, `implementation`,
-  `debugging`, `review`, `explanation` — with a confidence score and a
-  complexity estimate (`simple` / `medium` / `hard`).
+- **Heuristic task classification** — `planning`, `implementation`,
+  `debugging`, `review`, `explanation` — with a margin-based confidence score
+  and a complexity estimate (`simple` / `medium` / `hard`). See
+  [How classification works](#how-classification-works).
 - **Model + agent routing** — every task type maps to a `provider/model` and
   an OpenCode agent (`build` / `plan`), configured in `config.yaml`.
 - **Confidence fallback** — low-confidence classifications drop to a single
@@ -74,6 +75,30 @@ shouldOrchestrate()  ← config.yaml: orchestration.*
 - Every agent call gets its own scratch session (small, predictable token
   cost) which is deleted afterwards.
 
+## How classification works
+
+`classifyTask()` in `src/classifier.ts` scores every message against a table
+of intent signals:
+
+- **Signal matching is word-boundary aware.** Each signal carries whole-word
+  forms (`implement`, `implements`, `implementation`) and phrases; a signal
+  contributes its weight **at most once**, so stem variants never inflate a
+  score and partial words like `plane`/`recode` do not match `plan`/`code`.
+- **Weights encode specificity.** Rare, intent-defining words (`design`,
+  `debug`, `review`, `explain`, `fix`) weigh more than generic artifact words
+  (`code`, `add`, `function`, `system`) that appear in many intents.
+- **Primary-intent boost.** The *first* action/imperative signal in a message
+  is boosted (`×1.5`), so a mixed request like *"Design a system that
+  implements authentication and explain how it works"* classifies by its main
+  verb (`planning`) instead of being diluted by the subordinate
+  `implements`/`explain` signals.
+- **Margin-based confidence.** `confidence = (best − second) / best`, capped by
+  an evidence floor (`min(1, totalWeight / 6)`). A lone generic word cannot
+  claim certainty, and a perfect tie scores `0`. Ties resolve deterministically
+  in the order `planning → implementation → debugging → review → explanation`.
+- **Complexity** (`simple` / `medium` / `hard`) is detected by a separate
+  keyword pass and is unchanged by the above.
+
 ## Requirements
 
 - Node.js >= 20
@@ -122,14 +147,14 @@ routes:                    # per task-type model/agent mapping
     model: opencode-go/deepseek-v4-flash
     agent: build
   review:
-    model: opencode-go/deepseek-v4-flash
+    model: opencode-go/deepseek-v4-pro
     agent: plan
   explanation:
     model: opencode/big-pickle
     agent: build
 
 fallback:                  # used for low-confidence / unrouteable messages
-  model: opencode-go/deepseek-v4-flash
+  model: opencode/big-pickle
   agent: build
 
 orchestration:             # multi-agent planning & verification pipeline
@@ -210,8 +235,8 @@ client, so it works offline.
 ```
 src/
 ├── index.ts                 # plugin entry, chat.message hook
-├── classifier.ts            # task classification (V1)
-├── router.ts                # model/agent routing (V1)
+├── classifier.ts            # heuristic intent classifier
+├── router.ts                # model/agent routing
 ├── selftest.ts              # self-test harness
 └── orchestration/           # multi-agent planning & verification layer
     ├── orchestrator.ts      # pipeline + bounded Reviewer→Fixer loop
