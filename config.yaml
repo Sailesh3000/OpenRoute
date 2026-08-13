@@ -1,0 +1,59 @@
+confidence:
+  threshold: 0.6
+
+routes:
+  planning:
+    model: opencode-go/minimax-m2.7
+    agent: plan
+
+  implementation:
+    model: opencode/big-pickle
+    agent: build
+
+  debugging:
+    model: opencode-go/deepseek-v4-flash
+    agent: build
+
+  review:
+    model: opencode-go/deepseek-v4-flash
+    agent: plan
+
+  explanation:
+    model: opencode/big-pickle
+    agent: build
+
+fallback:
+  model: opencode-go/deepseek-v4-flash
+  agent: build
+
+orchestration:
+  enabled: true
+  complexity: [hard]
+  minConfidence: 0.6
+  types: [implementation, debugging, planning]
+  maxIterations: 3
+  deleteScratchSession: true
+  agents:
+    explorer:
+      model: opencode/big-pickle
+      agent: build
+      maxTokens: 2000
+      temperature: 0.2
+
+    planner:
+      model: opencode-go/minimax-m2.7
+      agent: plan
+      maxTokens: 3000
+      temperature: 0.2
+
+    reviewer:
+      model: opencode-go/deepseek-v4-flash
+      agent: build
+      maxTokens: 2000
+      temperature: 0
+
+    fixer:
+      model: opencode-go/minimax-m2.7
+      agent: plan
+      maxTokens: 3000
+      temperature: 0.2

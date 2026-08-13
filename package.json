@@ -1,0 +1,48 @@
+{
+  "name": "opencode-router",
+  "version": "1.0.0",
+  "description": "Task-classification router for OpenCode with Strands-powered multi-agent planning and verification orchestration.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "config.yaml"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "typecheck": "tsc --noEmit",
+    "selftest": "node dist/selftest.js",
+    "test": "npm run selftest",
+    "check": "npm run typecheck && npm run selftest",
+    "prepublishOnly": "npm run clean && npm run build"
+  },
+  "keywords": [
+    "opencode",
+    "plugin",
+    "router",
+    "multi-agent",
+    "orchestration",
+    "strands"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sailesh3000/OpenRoute.git"
+  },
+  "dependencies": {
+    "@opencode-ai/plugin": "1.18.18",
+    "@strands-agents/sdk": "^1.13.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.2.0",
+    "typescript": "^5.0.0"
+  }
+}
