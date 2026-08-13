@@ -15,7 +15,7 @@ routes:
     agent: build
 
   review:
-    model: opencode-go/deepseek-v4-flash
+    model: opencode-go/deepseek-v4-pro
     agent: plan
 
   explanation:
@@ -23,7 +23,7 @@ routes:
     agent: build
 
 fallback:
-  model: opencode-go/deepseek-v4-flash
+  model: opencode/big-pickle
   agent: build
 
 orchestration:
