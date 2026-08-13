@@ -329,23 +329,35 @@ async function main() {
     check(result.state.failed !== undefined, "failure recorded in state");
   }
 
-  console.log("\n10. classifier (V1)");
+  console.log("\n10. classifier (V3)");
   {
-    check(
-      classifyTask("Implement a Java function to find the longest palindrome substring").type ===
-        "implementation",
-      "implementation request classified"
+    const clearImpl = classifyTask(
+      "Implement a Java function to find the longest palindrome substring"
     );
+    check(clearImpl.type === "implementation", "implementation request classified");
     check(
-      classifyTask("Design the architecture for a multi-agent coding assistant").type ===
-        "planning",
-      "planning request classified"
+      clearImpl.confidence >= 0.6,
+      "clear implementation stays above the routing threshold"
     );
+
+    const clearPlanning = classifyTask(
+      "Design the architecture for a multi-agent coding assistant"
+    );
+    check(clearPlanning.type === "planning", "planning request classified");
     check(
-      classifyTask("My Java code is throwing a NullPointerException. Help me debug it.").type ===
-        "debugging",
-      "debugging request classified"
+      clearPlanning.confidence >= 0.6,
+      "clear planning stays above the routing threshold"
     );
+
+    const clearDebug = classifyTask(
+      "My Java code is throwing a NullPointerException. Help me debug it."
+    );
+    check(clearDebug.type === "debugging", "debugging request classified");
+    check(
+      clearDebug.confidence >= 0.6,
+      "clear debugging stays above the routing threshold"
+    );
+
     check(
       classifyTask("Review my code for best practices.").type === "review",
       "review request classified"
@@ -356,11 +368,124 @@ async function main() {
       "explanation request classified"
     );
 
+    // Mixed intent: the lead imperative must win over supporting verbs.
+    const mixedDesign = classifyTask(
+      "Design a system that implements authentication and explain how it works"
+    );
+    check(
+      mixedDesign.type === "planning",
+      "lead 'Design' verb beats subordinate implementation/explanation signals"
+    );
+
+    const mixedMultiAgent = classifyTask(
+      "Design a multi-agent system where a planner creates an implementation plan, a coder implements it, and a validator checks the result."
+    );
+    check(
+      mixedMultiAgent.type === "planning",
+      "mixed planning + implementation classifies as planning"
+    );
+
+    const mixedImplExplanation = classifyTask(
+      "Implement the feature and explain how it works."
+    );
+    check(
+      mixedImplExplanation.type === "implementation",
+      "lead 'Implement' verb beats a trailing explanation"
+    );
+
+    const mixedDebugExplanation = classifyTask(
+      "My code is crashing with a NullPointerException. Explain what went wrong."
+    );
+    check(
+      mixedDebugExplanation.type === "debugging",
+      "debugging wins over an explanation clause"
+    );
+
+    const debugWhy = classifyTask(
+      "Why is my code crashing with a NullPointerException?"
+    );
+    check(
+      debugWhy.type === "debugging" && debugWhy.confidence >= 0.6,
+      "dominant debugging intent stays above the routing threshold"
+    );
+
+    // Stem variants of one word count as a single intent signal.
+    const variants = classifyTask(
+      "implementing implementation implements implement"
+    );
+    const singleStem = classifyTask("implement");
+    check(variants.type === "implementation", "stem variants map to implementation");
+    checkEqual(
+      variants.confidence,
+      singleStem.confidence,
+      "stem variants count once (same confidence as a single stem)"
+    );
+
+    // Word-boundary matching must not produce phantom partial matches.
+    const boundary = classifyTask("Let me plane the wood and recode it");
+    check(
+      boundary.confidence === 0,
+      "partial words like 'plane'/'recode' do not match 'plan'/'code'"
+    );
+
+    // Short conversational prompts carry no intent.
+    check(
+      classifyTask("Hello!").confidence === 0,
+      "conversational greeting has zero confidence"
+    );
+    check(
+      classifyTask("Thanks, that was helpful").confidence === 0,
+      "thanks message has zero confidence"
+    );
+
+    // Genuinely ambiguous prompts are honestly scored as a tie.
+    const ambiguous = classifyTask("Explain and implement the feature.");
+    check(
+      ambiguous.confidence === 0,
+      "perfectly ambiguous prompt has zero confidence"
+    );
+
+    // Probe-driven hardening: question openers are explanation, not
+    // implementation-via-generic-words.
+    check(
+      classifyTask("What does this function do?").type === "explanation",
+      "'what does X do' classifies as explanation"
+    );
+    check(
+      classifyTask("I think my code has an issue").type === "debugging",
+      "an 'issue' hints debugging over a lone 'code'"
+    );
+    const fixIt = classifyTask("Fix my code, it is broken");
+    check(
+      fixIt.type === "debugging" && fixIt.confidence >= 0.6,
+      "'fix' maps to debugging and stays above the routing threshold"
+    );
+    check(
+      classifyTask("How should I build this?").type === "planning",
+      "'how should i build' leads planning over the subordinate 'build'"
+    );
+    check(
+      classifyTask("Help me understand this error").type === "explanation",
+      "'help me understand' wins over a bare 'error'"
+    );
+    const addFeature = classifyTask("Add a feature");
+    check(addFeature.type === "implementation", "generic words still map to implementation");
+    check(
+      addFeature.confidence < 1,
+      "evidence floor stops a lone generic word from claiming certainty"
+    );
+    check(
+      classifyTask("Review my Java code for performance issues.").type ===
+        "review",
+      "review beats adjacent debugging words like 'issue'/'performance'"
+    );
+
     check(
       classifyTask("Implement a scalable microservices architecture for an agent orchestrator")
         .complexity === "hard",
       "hard complexity detected"
     );
+
     check(
       classifyTask("Refactor the auth module to use a database").complexity === "medium",
       "medium complexity detected"
@@ -401,6 +526,24 @@ async function main() {
     checkEqual(fallback.model, "opencode-go/deepseek-v4-flash", "fallback model from config");
     checkEqual(fallback.agent, "build", "fallback agent from config");
     check(getConfidenceThreshold() === 0.6, "confidence threshold from config");
+  }
+
+  console.log("\n13. classifier demo (exact prompts)");
+  {
+    const demo = [
+      "Design a multi-agent system where a planner creates an implementation plan, a coder implements it, and a validator checks the result.",
+      "Design the architecture for a multi-agent coding assistant.",
+      "Implement a Java function to find the longest palindrome substring.",
+      "My Java code is throwing a NullPointerException. Help me debug it.",
+      "Review my Java code for performance issues.",
+      "Explain why a priority queue is useful here.",
+    ];
+    for (const prompt of demo) {
+      const { type, complexity, confidence } = classifyTask(prompt);
+      console.log(
+        `  ${prompt}\n    -> ${type} (${complexity}, confidence ${confidence})`
+      );
+    }
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
